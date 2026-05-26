@@ -1,0 +1,64 @@
+services:
+  # ----------------------------------------
+  # PostgreSQL 18 Database
+  # ----------------------------------------
+  postgres:
+    image: postgres:18
+    container_name: postgres18_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5400:5432"
+    volumes:
+      # Note for PG 18+: We mount the parent directory, NOT /data. 
+      # Postgres 18 will automatically create /var/lib/postgresql/18/docker inside.
+      - pg_data:/var/lib/postgresql
+
+  # ----------------------------------------
+  # Ollama LLM Server
+  # ----------------------------------------
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama_server
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    # Uncomment the section below if you are running on a machine with an NVIDIA GPU
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  # ----------------------------------------
+  # Helper: Auto-pull the Gemma model
+  # ----------------------------------------
+  ollama-init:
+    image: curlimages/curl:latest
+    container_name: ollama_model_puller
+    depends_on:
+      - ollama
+    # This script waits for the Ollama API to wake up, then pulls the Gemma model.
+    command: >
+      sh -c "
+        echo 'Waiting for Ollama server to start...';
+        while ! curl -s http://ollama:11434/api/tags > /dev/null; do
+          sleep 2;
+        done;
+        echo 'Ollama is ready. Pulling the Gemma model (this may take a few minutes)...';
+        curl -X POST http://ollama:11434/api/pull -d '{\"name\": \"gemma\"}';
+        echo 'Gemma model pulled successfully! Container will now exit.';
+      "
+
+volumes:
+  pg_data:
+    driver: local
+  ollama_data:
+    driver: local
